@@ -14,14 +14,21 @@ export function useTickets(filters: Filters) {
 
   // Load the first page whenever the filters change.
   useEffect(() => {
+    const controller = new AbortController()
     setLoading(true)
-    listTickets({ ...filters, page: 1, pageSize: PAGE_SIZE }).then((result) => {
-      setItems(result.items)
-      setTotal(result.total)
-      setPage(1)
-      setHasMore(result.hasMore)
-      setLoading(false)
-    })
+    listTickets({ ...filters, page: 1, pageSize: PAGE_SIZE }, { signal: controller.signal })
+      .then((result) => {
+        setItems(result.items)
+        setTotal(result.total)
+        setPage(1)
+        setHasMore(result.hasMore)
+        setLoading(false)
+      })
+      .catch((error) => {
+        if (error instanceof DOMException && error.name === 'AbortError') return
+        console.error('Load failed', error)
+      })
+    return () => controller.abort()
   }, [filters.query, filters.status])
 
   // Fetch everything that is on screen again, in one request.
