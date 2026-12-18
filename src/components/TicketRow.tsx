@@ -1,30 +1,24 @@
-import { useState } from 'react'
 import { AGENTS, type TicketPatch } from '../api'
 import type { Status, Ticket } from '../types'
 import { formatAge } from '../utils/time'
 
 interface Props {
   ticket: Ticket
+  selected: boolean
   onUpdate: (id: string, patch: TicketPatch) => void
-  onSelectChange: (delta: number) => void
+  onToggle: (id: string, selected: boolean) => void
 }
 
-export function TicketRow({ ticket, onUpdate, onSelectChange }: Props) {
-  const [checked, setChecked] = useState(false)
-
-  const toggle = (next: boolean) => {
-    setChecked(next)
-    onSelectChange(next ? 1 : -1)
-  }
+export function TicketRow({ ticket, selected, onUpdate, onToggle }: Props) {
 
   return (
-    <tr className={checked ? 'is-selected' : undefined}>
+    <tr className={selected  ? 'is-selected' : undefined}>
       <td className="col-check">
         <input
           type="checkbox"
           aria-label={`Select ${ticket.id}`}
-          checked={checked}
-          onChange={(event) => toggle(event.target.checked)}
+          checked={selected }
+          onChange={(event) => onToggle(ticket.id, event.target.checked)}
         />
       </td>
       <td className="col-id">{ticket.id}</td>

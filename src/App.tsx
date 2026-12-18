@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { Toolbar } from './components/Toolbar'
 import { TicketList } from './components/TicketList'
 import { useTickets } from './hooks/useTickets'
@@ -7,9 +7,24 @@ import type { Filters } from './types'
 export default function App() {
   const [query, setQuery] = useState('')
   const [status, setStatus] = useState<Filters['status']>('all')
-  const [selectedCount, setSelectedCount] = useState(0)
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
+
+  const toggle = (id: string, selected: boolean) => {
+    setSelectedIds((current) => {
+      const next = new Set(current)
+      if (selected) next.add(id)
+      else next.delete(id)
+      return next
+    })
+  }
+
+  useEffect(() => {
+    setSelectedIds(new Set())
+  }, [query, status])
 
   const { items, total, hasMore, loading, error, loadMore, update } = useTickets({ query, status })
+
+  const selectedCount = items.filter((t) => selectedIds.has(t.id)).length
 
   return (
     <div className="page">
@@ -34,11 +49,8 @@ export default function App() {
             {error}
           </p>
         )}
-        <TicketList
-          tickets={items}
-          onUpdate={update}
-          onSelectChange={(delta) => setSelectedCount(selectedCount + delta)}
-        />
+
+        <TicketList tickets={items} selectedIds={selectedIds} onUpdate={update} onToggle={toggle} />
 
         {items.length === 0 && !loading && <p className="empty">No tickets match these filters.</p>}
 
