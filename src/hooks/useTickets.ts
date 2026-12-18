@@ -5,6 +5,9 @@ import type { Filters, Ticket } from '../types'
 const PAGE_SIZE = 20
 const REFRESH_MS = 10_000
 
+const isAbortError = (error: unknown) =>
+  error instanceof DOMException && error.name === 'AbortError'
+
 export function useTickets(filters: Filters) {
   const [items, setItems] = useState<Ticket[]>([])
   const [total, setTotal] = useState(0)
@@ -31,19 +34,29 @@ export function useTickets(filters: Filters) {
     return () => controller.abort()
   }, [filters.query, filters.status])
 
-  // Fetch everything that is on screen again, in one request.
-  const refresh = async () => {
-    const result = await listTickets({ ...filters, page: 1, pageSize: PAGE_SIZE * page })
-    setItems(result.items)
-    setTotal(result.total)
-    setHasMore(result.hasMore)
-  }
-
   // Keep the list fresh while the page is open.
   useEffect(() => {
-    const timer = setInterval(refresh, REFRESH_MS)
-    return () => clearInterval(timer)
-  }, [])
+    const controller = new AbortController()
+    const timer = setInterval(async () => {
+      try {
+        const result = await listTickets(
+          { ...filters, page: 1, pageSize: PAGE_SIZE * page },
+          { signal: controller.signal },
+        )
+        setItems(result.items)
+        setTotal(result.total)
+        setHasMore(result.hasMore)
+      } catch (error) {
+        if (isAbortError(error)) return
+        console.error('Refresh failed', error)
+      }
+    }, REFRESH_MS)
+    
+    return () => {
+      clearInterval(timer)
+      controller.abort()
+    }
+  }, [filters.query, filters.status, page])
 
   const loadMore = async () => {
     const result = await listTickets({ ...filters, page: page + 1, pageSize: PAGE_SIZE })
