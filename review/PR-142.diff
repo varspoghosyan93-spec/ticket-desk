@@ -1,0 +1,162 @@
+diff --git a/src/App.tsx b/src/App.tsx
+index 275dd8b..406852c 100644
+--- a/src/App.tsx
++++ b/src/App.tsx
+@@ -1,4 +1,5 @@
+-import { useState } from 'react'
++import { useEffect, useState } from 'react'
++import { listTickets } from './api'
+ import { Toolbar } from './components/Toolbar'
+ import { TicketList } from './components/TicketList'
+ import { useTickets } from './hooks/useTickets'
+@@ -8,9 +9,29 @@ export default function App() {
+   const [query, setQuery] = useState('')
+   const [status, setStatus] = useState<Filters['status']>('all')
+   const [selectedCount, setSelectedCount] = useState(0)
++  const [onlyUnassigned, setOnlyUnassigned] = useState(JSON.parse(localStorage.getItem('onlyUnassigned') || 'false'))
++  const [visible, setVisible] = useState<any[]>([])
++  const [counts, setCounts] = useState<any>({})
+ 
+   const { items, total, hasMore, loading, loadMore, update } = useTickets({ query, status })
+ 
++  // only unassigned
++  useEffect(() => {
++    localStorage.setItem('onlyUnassigned', JSON.stringify(onlyUnassigned))
++    setVisible(onlyUnassigned ? items.filter((t) => !t.assignee) : items)
++  }, [items, onlyUnassigned])
++
++  // counts for the header
++  useEffect(() => {
++    const load = async () => {
++      const open = await listTickets({ query, status: 'open', page: 1, pageSize: 1 })
++      const pending = await listTickets({ query, status: 'pending', page: 1, pageSize: 1 })
++      const closed = await listTickets({ query, status: 'closed', page: 1, pageSize: 1 })
++      setCounts({ open: open.total, pending: pending.total, closed: closed.total })
++    }
++    load()
++  }, [query])
++
+   return (
+     <div className="page">
+       <header className="masthead">
+@@ -18,24 +39,29 @@ export default function App() {
+         <p className="masthead-count">
+           {total} {total === 1 ? 'ticket' : 'tickets'}
+         </p>
++        <p className="masthead-stats">
++          Open {counts.open} · Pending {counts.pending} · Closed {counts.closed}
++        </p>
+       </header>
+ 
+       <Toolbar
+         query={query}
+         status={status}
+         selectedCount={selectedCount}
++        onlyUnassigned={onlyUnassigned}
+         onQueryChange={setQuery}
+         onStatusChange={setStatus}
++        onOnlyUnassignedChange={setOnlyUnassigned}
+       />
+ 
+       <main className={loading ? 'panel is-loading' : 'panel'}>
+         <TicketList
+-          tickets={items}
++          tickets={visible}
+           onUpdate={update}
+           onSelectChange={(delta) => setSelectedCount(selectedCount + delta)}
+         />
+ 
+-        {items.length === 0 && !loading && <p className="empty">No tickets match these filters.</p>}
++        {visible.length === 0 && !loading && <p className="empty">No tickets match these filters.</p>}
+ 
+         {hasMore && (
+           <button type="button" className="load-more" onClick={loadMore}>
+diff --git a/src/components/Toolbar.tsx b/src/components/Toolbar.tsx
+index a52e4ff..f463161 100644
+--- a/src/components/Toolbar.tsx
++++ b/src/components/Toolbar.tsx
+@@ -4,11 +4,21 @@ interface Props {
+   query: string
+   status: Filters['status']
+   selectedCount: number
++  onlyUnassigned: boolean
+   onQueryChange: (query: string) => void
+   onStatusChange: (status: Filters['status']) => void
++  onOnlyUnassignedChange: (value: boolean) => void
+ }
+ 
+-export function Toolbar({ query, status, selectedCount, onQueryChange, onStatusChange }: Props) {
++export function Toolbar({
++  query,
++  status,
++  selectedCount,
++  onlyUnassigned,
++  onQueryChange,
++  onStatusChange,
++  onOnlyUnassignedChange,
++}: Props) {
+   return (
+     <div className="toolbar">
+       <input
+@@ -31,6 +41,13 @@ export function Toolbar({ query, status, selectedCount, onQueryChange, onStatusC
+         <option value="closed">Closed</option>
+       </select>
+ 
++      <div
++        className={onlyUnassigned ? 'chip chip-on' : 'chip'}
++        onClick={() => onOnlyUnassignedChange(!onlyUnassigned)}
++      >
++        Only unassigned
++      </div>
++
+       <div className="toolbar-spacer" />
+ 
+       <span className="selected-count">{selectedCount} selected</span>
+diff --git a/src/hooks/useTickets.ts b/src/hooks/useTickets.ts
+index a1aa688..24bfd26 100644
+--- a/src/hooks/useTickets.ts
++++ b/src/hooks/useTickets.ts
+@@ -3,7 +3,8 @@ import { listTickets, updateTicket, type TicketPatch } from '../api'
+ import type { Filters, Ticket } from '../types'
+ 
+ const PAGE_SIZE = 20
+-const REFRESH_MS = 10_000
++// faster so the header counts feel live
++const REFRESH_MS = 3_000
+ 
+ export function useTickets(filters: Filters) {
+   const [items, setItems] = useState<Ticket[]>([])
+diff --git a/src/styles.css b/src/styles.css
+index 3a27e13..293a9fb 100644
+--- a/src/styles.css
++++ b/src/styles.css
+@@ -57,6 +57,29 @@ body {
+   margin-bottom: 12px;
+ }
+ 
++.masthead-stats {
++  margin: 0 0 0 auto;
++  color: var(--ink-soft);
++  font-size: 13px;
++  font-variant-numeric: tabular-nums;
++}
++
++.chip {
++  padding: 7px 12px;
++  border: 1px solid var(--line);
++  border-radius: 999px;
++  background: var(--surface);
++  cursor: pointer;
++  user-select: none;
++}
++
++.chip-on {
++  border-color: var(--accent);
++  background: var(--accent-soft);
++  color: var(--accent);
++  font-weight: 600;
++}
++
+ .toolbar-spacer {
+   flex: 1;
+ }
