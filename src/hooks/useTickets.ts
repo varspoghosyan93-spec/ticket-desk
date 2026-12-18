@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { ApiError, listTickets, updateTicket, type TicketPatch } from '../api'
+import { createWriteQueue, withRetry } from '../lib/writeQueue'
 import type { Filters, Ticket } from '../types'
 
 const PAGE_SIZE = 20
@@ -7,6 +8,13 @@ const REFRESH_MS = 10_000
 
 const isAbortError = (error: unknown) =>
   error instanceof DOMException && error.name === 'AbortError'
+
+const writes = createWriteQueue(4)
+
+const isRetryable = (error: unknown) => error instanceof ApiError && error.status === 503
+
+const saveTicket = (id: string, patch: TicketPatch) =>
+  writes(() => withRetry(() => updateTicket(id, patch), isRetryable))
 
 export function useTickets(filters: Filters) {
   const [items, setItems] = useState<Ticket[]>([])
@@ -108,7 +116,7 @@ export function useTickets(filters: Filters) {
     setItems((current) => current.map((t) => (t.id === id ? { ...t, ...patch } : t)))
 
     try {
-      const saved = await updateTicket(id, patch)
+      const saved = await saveTicket(id, patch)
       setItems((current) => current.map((t) => (t.id === id ? saved : t)))
     } catch (err) {
       setItems((current) => current.map((t) => (t.id === id ? { ...t, ...previous } : t)))
