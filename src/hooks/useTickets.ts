@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { listTickets, updateTicket, type TicketPatch } from '../api'
+import { useEffect, useRef, useState } from 'react'
+import { ApiError, listTickets, updateTicket, type TicketPatch } from '../api'
 import type { Filters, Ticket } from '../types'
 
 const PAGE_SIZE = 20
@@ -14,6 +14,15 @@ export function useTickets(filters: Filters) {
   const [page, setPage] = useState(1)
   const [hasMore, setHasMore] = useState(false)
   const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+
+  const pending = useRef(new Map<string, TicketPatch>())
+
+  const withPending = (tickets: Ticket[]) =>
+    tickets.map((ticket) => {
+      const patch = pending.current.get(ticket.id)
+      return patch ? { ...ticket, ...patch } : ticket
+    })
 
   // Load the first page whenever the filters change.
   useEffect(() => {
@@ -21,7 +30,7 @@ export function useTickets(filters: Filters) {
     setLoading(true)
     listTickets({ ...filters, page: 1, pageSize: PAGE_SIZE }, { signal: controller.signal })
       .then((result) => {
-        setItems(result.items)
+        setItems(withPending(result.items))
         setTotal(result.total)
         setPage(1)
         setHasMore(result.hasMore)
@@ -43,7 +52,7 @@ export function useTickets(filters: Filters) {
           { ...filters, page: 1, pageSize: PAGE_SIZE * page },
           { signal: controller.signal },
         )
-        setItems(result.items)
+        setItems(withPending(result.items))
         setTotal(result.total)
         setHasMore(result.hasMore)
       } catch (error) {
@@ -51,7 +60,7 @@ export function useTickets(filters: Filters) {
         console.error('Refresh failed', error)
       }
     }, REFRESH_MS)
-    
+
     return () => {
       clearInterval(timer)
       controller.abort()
@@ -65,11 +74,28 @@ export function useTickets(filters: Filters) {
     setHasMore(result.hasMore)
   }
 
-  const update = (id: string, patch: TicketPatch) => {
-    // Show the change straight away, the server will catch up.
-    setItems(items.map((ticket) => (ticket.id === id ? { ...ticket, ...patch } : ticket)))
-    updateTicket(id, patch).catch((error) => console.error('Update failed', error))
+  const update = async (id: string, patch: TicketPatch) => {
+    const ticket = items.find((t) => t.id === id)
+    if (!ticket) return
+
+    const previous: TicketPatch = {}
+    if ('status' in patch) previous.status = ticket.status
+    if ('assignee' in patch) previous.assignee = ticket.assignee
+
+    pending.current.set(id, { ...pending.current.get(id), ...patch })
+    setError(null)
+    setItems((current) => current.map((t) => (t.id === id ? { ...t, ...patch } : t)))
+
+    try {
+      const saved = await updateTicket(id, patch)
+      setItems((current) => current.map((t) => (t.id === id ? saved : t)))
+    } catch (err) {
+      setItems((current) => current.map((t) => (t.id === id ? { ...t, ...previous } : t)))
+      setError(err instanceof ApiError ? `${id}: ${err.message}` : `${id}: the change was not saved`)
+    } finally {
+      pending.current.delete(id)
+    }
   }
 
-  return { items, total, hasMore, loading, loadMore, update }
+  return { items, total, hasMore, loading, error, loadMore, update }
 }

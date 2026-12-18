@@ -9,7 +9,7 @@ export default function App() {
   const [status, setStatus] = useState<Filters['status']>('all')
   const [selectedCount, setSelectedCount] = useState(0)
 
-  const { items, total, hasMore, loading, loadMore, update } = useTickets({ query, status })
+  const { items, total, hasMore, loading, error, loadMore, update } = useTickets({ query, status })
 
   return (
     <div className="page">
@@ -29,6 +29,11 @@ export default function App() {
       />
 
       <main className={loading ? 'panel is-loading' : 'panel'}>
+        {error && (
+          <p className="error" role="alert">
+            {error}
+          </p>
+        )}
         <TicketList
           tickets={items}
           onUpdate={update}
