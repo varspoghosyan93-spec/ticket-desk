@@ -15,14 +15,18 @@ export function useTickets(filters: Filters) {
   const [hasMore, setHasMore] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [loadingMore, setLoadingMore] = useState(false)
 
   const pending = useRef(new Map<string, TicketPatch>())
+  const loadMoreController = useRef<AbortController | null>(null)
 
   const withPending = (tickets: Ticket[]) =>
     tickets.map((ticket) => {
       const patch = pending.current.get(ticket.id)
       return patch ? { ...ticket, ...patch } : ticket
-    })
+  })
+
+  useEffect(() => () => loadMoreController.current?.abort(), [filters.query, filters.status])
 
   // Load the first page whenever the filters change.
   useEffect(() => {
@@ -68,10 +72,27 @@ export function useTickets(filters: Filters) {
   }, [filters.query, filters.status, page])
 
   const loadMore = async () => {
-    const result = await listTickets({ ...filters, page: page + 1, pageSize: PAGE_SIZE })
-    setItems([...items, ...result.items])
-    setPage(page + 1)
-    setHasMore(result.hasMore)
+    if (loadingMore) return
+    const controller = new AbortController()
+    loadMoreController.current = controller
+    setLoadingMore(true)
+    try {
+      const result = await listTickets(
+        { ...filters, page: page + 1, pageSize: PAGE_SIZE },
+        { signal: controller.signal },
+      )
+      setItems((current) => {
+        const known = new Set(current.map((t) => t.id))
+        return [...current, ...withPending(result.items).filter((t) => !known.has(t.id))]
+      })
+      setPage(result.page)
+      setTotal(result.total)
+      setHasMore(result.hasMore)
+    } catch (error) {
+      if (!isAbortError(error)) console.error('Load more failed', error)
+    } finally {
+      setLoadingMore(false)
+    }
   }
 
   const update = async (id: string, patch: TicketPatch) => {
@@ -97,5 +118,5 @@ export function useTickets(filters: Filters) {
     }
   }
 
-  return { items, total, hasMore, loading, error, loadMore, update }
+  return { items, total, hasMore, loading, error, loadingMore, loadMore, update }
 }

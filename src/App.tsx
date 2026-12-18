@@ -22,7 +22,7 @@ export default function App() {
     setSelectedIds(new Set())
   }, [query, status])
 
-  const { items, total, hasMore, loading, error, loadMore, update } = useTickets({ query, status })
+  const { items, total, hasMore, loading, error, loadingMore, loadMore, update } = useTickets({ query, status })
 
   const selectedCount = items.filter((t) => selectedIds.has(t.id)).length
 
@@ -55,8 +55,8 @@ export default function App() {
         {items.length === 0 && !loading && <p className="empty">No tickets match these filters.</p>}
 
         {hasMore && (
-          <button type="button" className="load-more" onClick={loadMore}>
-            Load more
+          <button type="button" className="load-more" onClick={loadMore} disabled={loadingMore}>
+            {loadingMore ? 'Loading…' : 'Load more'}
           </button>
         )}
       </main>
