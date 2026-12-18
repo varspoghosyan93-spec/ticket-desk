@@ -13,8 +13,21 @@ const writes = createWriteQueue(4)
 
 const isRetryable = (error: unknown) => error instanceof ApiError && error.status === 503
 
-const saveTicket = (id: string, patch: TicketPatch) =>
-  writes(() => withRetry(() => updateTicket(id, patch), isRetryable))
+const lastWrite = new Map<string, Promise<unknown>>()
+
+const saveTicket = (id: string, patch: TicketPatch) => {
+  const before = lastWrite.get(id) ?? Promise.resolve()
+  const next = before
+    .catch(() => undefined) // a failed earlier write must not block this one
+    .then(() => writes(() => withRetry(() => updateTicket(id, patch), isRetryable)))
+  lastWrite.set(id, next)
+  next
+    .finally(() => {
+      if (lastWrite.get(id) === next) lastWrite.delete(id)
+    })
+    .catch(() => undefined)
+  return next
+}
 
 export function useTickets(filters: Filters) {
   const [items, setItems] = useState<Ticket[]>([])
@@ -103,28 +116,46 @@ export function useTickets(filters: Filters) {
     }
   }
 
-  const update = async (id: string, patch: TicketPatch) => {
+  const change = async (id: string, patch: TicketPatch): Promise<string | null> => {
     const ticket = items.find((t) => t.id === id)
-    if (!ticket) return
+    if (!ticket) return 'not on screen'
 
     const previous: TicketPatch = {}
     if ('status' in patch) previous.status = ticket.status
     if ('assignee' in patch) previous.assignee = ticket.assignee
 
     pending.current.set(id, { ...pending.current.get(id), ...patch })
-    setError(null)
     setItems((current) => current.map((t) => (t.id === id ? { ...t, ...patch } : t)))
 
     try {
       const saved = await saveTicket(id, patch)
       setItems((current) => current.map((t) => (t.id === id ? saved : t)))
+      return null
     } catch (err) {
       setItems((current) => current.map((t) => (t.id === id ? { ...t, ...previous } : t)))
-      setError(err instanceof ApiError ? `${id}: ${err.message}` : `${id}: the change was not saved`)
+      if (err instanceof ApiError && err.code === 'ASSIGNEE_REQUIRED') return 'a closed ticket needs an assignee'      
+      return err instanceof ApiError ? err.message : 'the change was not saved'
     } finally {
       pending.current.delete(id)
     }
   }
 
-  return { items, total, hasMore, loading, error, loadingMore, loadMore, update }
+  const update = async (id: string, patch: TicketPatch) => {
+    setError(null)
+    const failure = await change(id, patch)
+    if (failure) setError(`${id}: ${failure}`)
+  }
+
+  const closeMany = async (ids: string[]) => {
+    const toClose = items.filter((t) => ids.includes(t.id) && t.status !== 'closed')
+    const results = await Promise.all(
+      toClose.map(async (t) => ({ id: t.id, reason: await change(t.id, { status: 'closed' }) })),
+    )
+    return {
+      closed: results.filter((r) => r.reason === null).length,
+      failed: results.filter((r): r is { id: string; reason: string } => r.reason !== null),
+    }
+  }
+
+  return { items, total, hasMore, loading, error, loadingMore, closeMany, loadMore, update }
 }

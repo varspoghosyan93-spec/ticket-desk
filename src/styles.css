@@ -219,3 +219,12 @@ button:disabled {
   background: #fdf0f0;
   color: #a12828;
 }
+
+.notice {
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border: 1px solid #9fd3b5;
+  border-radius: 6px;
+  background: #eef8f2;
+  color: #1d6b40;
+}

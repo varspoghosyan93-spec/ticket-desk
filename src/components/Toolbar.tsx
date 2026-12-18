@@ -4,11 +4,13 @@ interface Props {
   query: string
   status: Filters['status']
   selectedCount: number
+  closing: boolean
+  onCloseSelected: () => void
   onQueryChange: (query: string) => void
   onStatusChange: (status: Filters['status']) => void
 }
 
-export function Toolbar({ query, status, selectedCount, onQueryChange, onStatusChange }: Props) {
+export function Toolbar({ query, status, selectedCount, closing, onQueryChange, onStatusChange, onCloseSelected }: Props) {
   return (
     <div className="toolbar">
       <input
@@ -34,9 +36,13 @@ export function Toolbar({ query, status, selectedCount, onQueryChange, onStatusC
       <div className="toolbar-spacer" />
 
       <span className="selected-count">{selectedCount} selected</span>
-      {/* TODO: bulk close, see README part B */}
-      <button type="button" disabled title="Not built yet">
-        Close selected
+
+      <button
+        type="button"
+        disabled={selectedCount === 0 || closing}
+        onClick={onCloseSelected}
+      >
+        {closing ? 'Closing…' : 'Close selected'}
       </button>
     </div>
   )
